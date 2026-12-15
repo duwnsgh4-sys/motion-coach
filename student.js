@@ -115,15 +115,26 @@ async function confirmYes() {
     const j = await api({ action: 'join', code: S.code, sid: S.sid });
     if (j.badCode) return toCodeScreen('수업이 바뀌었어요. 화면의 QR을 다시 찍어 주세요.');
     if (!j.ok) { $('confirmMsg').textContent = j.error; return; }
-    S.ready = false; S.started = false; S.cheered = {};
+    resetWorkout();
     save();
     await enterWorkout(j.session);
   } catch { $('confirmMsg').textContent = '인터넷 연결을 확인해 주세요.'; }
   finally { $('confirmYes').disabled = false; }
 }
 
+// 새 수업·새 학생으로 바뀔 때: 개수·준비 상태를 처음으로 (이전 수업 개수가 넘어가지 않게)
+function resetWorkout() {
+  clearInterval(S.countdown); S.countdown = null;
+  Object.assign(S, { ready: false, started: false, startedAt: 0, ended: false, cheered: {} });
+  engine.counting = false; engine.lastRepAt = 0;
+  engine.setExercise(engine.ex, engine.level);   // 개수 0으로 새로 시작
+  $('center').innerHTML = '';
+  renderCount(false);
+}
+
 function toCodeScreen(msg) {
   stopBeat();
+  resetWorkout();
   S.code = ''; codeBuf = ''; renderBufs();
   history.replaceState(null, '', DEBUG ? '?debug' : location.pathname);
   show('codeScreen');
@@ -278,8 +289,8 @@ async function finish() {
 }
 function resetForNext() {
   localStorage.removeItem(storeKey());
-  Object.assign(S, { sid: '', name: '', label: '', ready: false, started: false, startedAt: 0, ended: false, cheered: {} });
-  engine.setExercise(engine.ex, engine.level); renderCount(false);
+  Object.assign(S, { sid: '', name: '', label: '' });
+  resetWorkout();
   sidBuf = ''; renderBufs();
   if (S.session?.phase === 'ended') toCodeScreen('다음 수업의 QR을 찍어 주세요.'); else show('sidScreen');
 }
