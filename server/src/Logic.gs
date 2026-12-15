@@ -9,6 +9,7 @@ var LIGHT = {
   AWAY_RED: 5,       // 화면에서 사람이 사라진 지 이만큼 → 🔴
   OFFLINE: 12        // 이 시간 넘게 신호 없음 → ⚫ 연결 끊김
 };
+var REOPEN_MIN = 10;   // 종료 후 이 시간(분) 안에는 '종료 취소'로 같은 수업 이어하기
 
 var EXERCISE_NAMES = { squat: '스쿼트', pushup: '팔굽혀펴기' };
 var LEVEL_NAMES = { easy: '쉬움', normal: '보통', strict: '엄격' };
@@ -70,14 +71,18 @@ function computeLight(st, sess, now) {
   var since = function (t) { return t ? (now - t) / 1000 : Infinity; };
   if (since(st.at) > LIGHT.OFFLINE) {
     // 다른 앱으로 나가면 태블릿이 신호를 못 보냄 → 끊김이 아니라 경고로 표시
-    if (st.hidden && sess.phase === 'running') return { light: 'red', reason: '다른 화면으로 나감' };
-    return { light: 'off', reason: '연결 끊김' };
+    if ((st.hidden || st.left) && sess.phase === 'running') return { light: 'red', reason: '앱에서 나감' };
+    return { light: 'off', reason: st.left ? '앱에서 나감' : '연결 끊김' };
   }
+  // 앱을 닫았거나 다른 화면으로 감
+  var gone = st.left || st.hidden;
+  if (gone && (sess.phase !== 'running' || !st.started)) return { light: 'off', reason: '앱에서 나감' };
   if (goal && st.count >= goal) return { light: 'done', reason: '목표 달성' };
 
   if (sess.phase !== 'running' || !st.started) {
     return st.ready ? { light: 'ready', reason: '준비 완료' } : { light: 'wait', reason: '이름 확인 중' };
   }
+  if (st.left) return { light: 'red', reason: '앱에서 나감' };
   if (st.hidden) return { light: 'red', reason: '다른 화면으로 나감' };
   if (st.awaySince && since(st.awaySince) >= LIGHT.AWAY_RED) return { light: 'red', reason: '화면에서 사라짐' };
   // 마지막 카운트(없으면 시작 시각)부터 경과
@@ -121,11 +126,12 @@ function cleanStatus(d, prev, now) {
   var st = {
     count: Math.max(count, prev.count || 0),         // 새로고침 등으로 줄어들지 않게
     ready: !!d.ready,
-    started: !!d.started,
+    started: !!d.started || !!prev.started,            // 한 번 시작했으면 유지 (재접속 때 이어하기용)
     startedAt: +d.startedAt || prev.startedAt || 0,
     lastRepAt: +d.lastRepAt || prev.lastRepAt || 0,
     awaySince: d.away ? (prev.awaySince || now) : 0,
     hidden: !!d.hidden,
+    left: !!d.left,                                  // 앱 닫기·코드 화면으로 나감 (다음 신호가 오면 풀림)
     doneAt: prev.doneAt || 0,
     at: now
   };

@@ -22,6 +22,7 @@ function createGas({ now = () => Date.now() } = {}) {
     getRange(a, b, c, d) { if (typeof a === 'string') return new FakeRange(this, 1, 1, 1, 1); return new FakeRange(this, a, b, c || 1, d || 1); }
     getLastRow() { let n = 0; this.data.forEach((r, i) => { if (r && r.some((x) => x !== '' && x != null)) n = i + 1; }); return n; }
     appendRow(row) { this.data[this.getLastRow()] = row; }
+    deleteRows(r, n) { this.data.splice(r - 1, n); }
     setFrozenRows() {} setColumnWidth() {}
   }
   const sheets = {}, cacheStore = {}, props = {};

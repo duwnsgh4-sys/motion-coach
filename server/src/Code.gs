@@ -77,7 +77,11 @@ function studentApi_(req) {
       if (!who) return { ok: false, now: now, error: '명렬표에 없는 학번이에요. 다시 확인해 주세요.' };
       if (a === 'lookup') return { ok: true, now: now, student: who };
       addMember_(sess.code, who);
-      return { ok: true, now: now, student: who, session: publicSession_(sess) };
+      // 같은 수업에 다시 들어온 경우: 서버가 기억하는 개수부터 이어서
+      var prevSt = null;
+      try { prevSt = JSON.parse(CacheService.getScriptCache().get('st_' + sess.code + '_' + sid) || 'null'); } catch (err) {}
+      var prev = prevSt ? { count: prevSt.count || 0, started: !!prevSt.started, startedAt: prevSt.startedAt || 0, ready: !!prevSt.ready } : null;
+      return { ok: true, now: now, student: who, session: publicSession_(sess), prev: prev };
     }
     if (a === 'beat') {
       if (!sid) return { ok: false, now: now, error: '학번이 없어요.' };
@@ -99,7 +103,7 @@ function studentApi_(req) {
 // 학생에게 보내는 세션 정보 (PIN 등 제외)
 function publicSession_(sess) {
   return { code: sess.code, phase: sess.phase, exercise: sess.exercise, level: sess.level,
-    goal: sess.goal, sound: sess.sound, startAt: sess.startAt || 0, title: sess.title || '' };
+    goal: sess.goal, sound: sess.sound, startAt: sess.startAt || 0, endAt: sess.endAt || 0, title: sess.title || '' };
 }
 
 // ---------------------------------------------------------------------
@@ -175,6 +179,14 @@ function handle_(a, d, s) {
       if (wasRunning) saved = saveResults_(sess);
       log_('종료', sess.code + ' 결과 ' + saved + '명 저장');
       return { saved: saved };
+    }
+    case 'reopen': { // 종료 취소: 같은 코드로 다시 운동 중 (종료 후 REOPEN_MIN분 안)
+      if (!sess || sess.phase !== 'ended' || !sess.startAt) return { ok: false, error: '이어서 할 수 있는 수업이 없습니다.' };
+      if (Date.now() - sess.endAt > REOPEN_MIN * 60 * 1000) return { ok: false, error: '종료한 지 ' + REOPEN_MIN + '분이 지나 이어서 할 수 없어요. 새 수업을 열어 주세요.' };
+      sess.phase = 'running'; sess.endAt = 0;
+      writeSession_(sess);
+      log_('종료 취소', sess.code);
+      return {};
     }
     case 'kick': {   // 잘못 들어온 학생 빼기
       if (!sess) return { ok: false, error: '열린 수업이 없습니다.' };
@@ -280,7 +292,15 @@ function saveResults_(sess) {
   var date = Utilities.formatDate(new Date(sess.startAt || Date.now()), 'Asia/Seoul', 'yyyy-MM-dd HH:mm');
   var rows = resultRows(sess, b, date);
   var sh = sheet_(SH.RESULT);
-  sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+  // 종료 취소 후 다시 종료한 경우: 이 수업이 지난번에 쓴 행을 지우고 새로 기록 (중복 방지)
+  if (sess.savedRow && sess.savedCount && sh.getLastRow() >= sess.savedRow + sess.savedCount - 1) {
+    var codes = sh.getRange(sess.savedRow, 2, sess.savedCount, 1).getValues();
+    if (codes.every(function (r) { return String(r[0]) === String(sess.code); })) sh.deleteRows(sess.savedRow, sess.savedCount);
+  }
+  var at = sh.getLastRow() + 1;
+  sh.getRange(at, 1, rows.length, rows[0].length).setValues(rows);
+  sess.savedRow = at; sess.savedCount = rows.length;
+  writeSession_(sess);
   return rows.length;
 }
 

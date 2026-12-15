@@ -85,6 +85,7 @@
   #btnOpen { background: #1e3a8a; border-color: var(--blue); }
   #btnStart { background: #14532d; border-color: var(--green); font-size: 26px; }
   #btnEnd { background: #4c1d1d; border-color: var(--red); }
+  #btnReopen { font-size: 16px; padding: 10px; color: #fde68a; border-color: #a16207; }
   .small { display: flex; gap: 6px; } .small button { flex: 1; font-size: 14px; padding: 6px; }
   #msg { min-height: 22px; font-size: 15px; color: var(--yellow); text-align: center; }
 
@@ -155,6 +156,7 @@
     <button id="btnOpen" class="big">📢 수업 열기</button>
     <button id="btnStart" class="big hidden">▶ 전체 시작</button>
     <button id="btnEnd" class="big hidden">■ 종료 · 기록 저장</button>
+    <button id="btnReopen" class="hidden">↩ 종료 취소 (같은 수업 이어서)</button>
     <div id="msg"></div>
 
     <div class="small" style="margin-top:auto">
@@ -298,6 +300,9 @@
     $('btnStart').classList.toggle('hidden', phase !== 'lobby');
     $('btnEnd').classList.toggle('hidden', !(phase === 'lobby' || phase === 'running'));
     $('btnEnd').textContent = phase === 'lobby' ? '■ 수업 닫기' : '■ 종료 · 기록 저장';
+    // 종료 후 10분 안에는 '종료 취소' (운동을 한 수업만)
+    var canReopen = phase === 'ended' && s.startAt && s.endAt && (Date.now() + offset - s.endAt) < 10 * 60 * 1000;
+    $('btnReopen').classList.toggle('hidden', !canReopen);
 
     renderSummary();
     renderGrid();
@@ -432,7 +437,7 @@
     if (s && s.phase === 'running' && s.startAt + 1000 > Date.now() + offset) cdTimer = setInterval(tick, 100);
   }
 
-  function setButtons(dis) { ['btnOpen', 'btnStart', 'btnEnd'].forEach(function (id) { $(id).disabled = dis; }); }
+  function setButtons(dis) { ['btnOpen', 'btnStart', 'btnEnd', 'btnReopen'].forEach(function (id) { $(id).disabled = dis; }); }
 
   // ---------------- 조작 ----------------
   function sendConfig(part) {
@@ -479,6 +484,10 @@
     var q = s.phase === 'running' ? '운동을 종료하고 결과를 시트 \'기록\'에 저장할까요?' : '대기 중인 수업을 닫을까요? (기록은 저장되지 않아요)';
     if (!confirm(q)) return;
     act('end', {}, function (r) { return s.phase === 'running' ? '종료! ' + (r.saved || 0) + '명 기록 저장됨' : '수업을 닫았어요.'; });
+  };
+  $('btnReopen').onclick = function () {
+    if (!confirm('종료를 취소하고 같은 수업을 이어서 할까요?\n\n· 학생 태블릿이 결과 화면에 있으면 자동으로 이어져요.\n· 나간 학생은 같은 QR을 다시 찍으면 하던 개수부터 이어서 해요.\n· 다시 종료하면 기록이 새 값으로 바뀌어요(중복 없음).')) return;
+    act('reopen', {}, '수업을 다시 열었어요. 이어서 운동하세요!');
   };
   function kick(sid) {
     var st = (board.students || []).filter(function (x) { return x.sid === sid; })[0];

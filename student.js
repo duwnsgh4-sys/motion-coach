@@ -117,7 +117,7 @@ async function confirmYes() {
     if (!j.ok) { $('confirmMsg').textContent = j.error; return; }
     resetWorkout();
     save();
-    await enterWorkout(j.session);
+    await enterWorkout(j.session, mergeResume(null, j.prev));
   } catch { $('confirmMsg').textContent = '인터넷 연결을 확인해 주세요.'; }
   finally { $('confirmYes').disabled = false; }
 }
@@ -132,7 +132,21 @@ function resetWorkout() {
   renderCount(false);
 }
 
+// 태블릿에 남은 기록과 서버가 기억하는 기록 중 더 큰 개수로 이어하기
+function mergeResume(saved, prev) {
+  if (!saved && !prev) return null;
+  const a = saved || {}, b = prev || {};
+  return { ready: !!(a.ready || b.ready), started: !!(a.started || b.started),
+    startedAt: a.startedAt || b.startedAt || 0, count: Math.max(a.count || 0, b.count || 0), cheered: a.cheered };
+}
+function cheersUpTo(count) {
+  const goal = S.session?.goal || 0, out = {};
+  CHEERS.forEach(([p]) => { if (goal && (count / goal) * 100 >= p) out[p] = true; });
+  return out;
+}
+
 function toCodeScreen(msg) {
+  sendLeave();
   stopBeat();
   resetWorkout();
   S.code = ''; codeBuf = ''; renderBufs();
@@ -158,11 +172,15 @@ async function enterWorkout(session, resume = null) {
   }
   startBeat();
   if (resume?.started && S.session?.phase === 'running') {
-    // 새로고침 등으로 다시 들어온 경우: 하던 개수부터 이어서
-    S.ready = true; S.started = true; S.startedAt = resume.startedAt; S.cheered = resume.cheered || {};
+    // 새로고침·재접속: 하던 개수부터 이어서
+    S.ready = true; S.started = true; S.startedAt = resume.startedAt || serverNow();
     engine.setCount(resume.count || 0); renderCount(false);
+    S.cheered = resume.cheered || cheersUpTo(engine.count);
     beginCounting(true);
-    toast('이어서 할게요!', true);
+    toast(engine.count ? `${engine.count}개부터 이어서 할게요!` : '이어서 할게요!', true);
+  } else if (resume?.started && S.session?.phase === 'ended') {
+    S.ready = true; S.started = true; engine.setCount(resume.count || 0);
+    finish();
   } else if (resume?.ready) {
     pressStart(true);
   } else {
@@ -213,6 +231,7 @@ function applySession(sess) {
     startCountdown(late ? serverNow() + 3000 : sess.startAt);
   }
   if (sess.phase === 'ended' && !S.ended && (S.started || prev)) finish();
+  if (sess.phase === 'running' && S.ended) resumeAfterReopen();
   renderState();
 }
 
@@ -278,8 +297,9 @@ function renderCount(pop) {
 async function finish() {
   S.ended = true; engine.counting = false;
   clearInterval(S.countdown); S.countdown = null;
+  S.endedAt = Date.now();
   await beat({ keepalive: true });   // 마지막 개수 확실히 보내기
-  stopBeat();
+  // 신호는 잠시 계속: 선생님이 '종료 취소'를 누르면 바로 이어서 하기 위해
   const goal = S.session?.goal || 0, n = engine.count;
   $('endSub').textContent = `${S.label} ${S.name} · ${EXERCISES[engine.ex].name}`;
   $('endCount').textContent = `${n}개`;
@@ -287,7 +307,18 @@ async function finish() {
   show('endPanel');
   save();
 }
+function resumeAfterReopen() {
+  S.ended = false;
+  show('workout');
+  if (S.started) {
+    engine.counting = true;
+    setReadyPanel('hide');
+    toast(`선생님이 수업을 다시 열었어요! ${engine.count}개부터 계속해요 💪`, true);
+  } else setReadyPanel(S.ready ? 'waiting' : 'ready');
+  save(); renderState();
+}
 function resetForNext() {
+  sendLeave();
   localStorage.removeItem(storeKey());
   Object.assign(S, { sid: '', name: '', label: '' });
   resetWorkout();
@@ -299,8 +330,18 @@ function resetForNext() {
 function startBeat() { stopBeat(); S.beatTimer = setInterval(beat, BEAT_MS); beat(); }
 function stopBeat() { clearInterval(S.beatTimer); S.beatTimer = null; }
 let beating = false;
+// 앱을 닫거나 코드 화면으로 나갈 때: 본부에 바로 '나감' 알림
+function sendLeave() {
+  if (!S.code || !S.sid) return;
+  try {
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, keepalive: true,
+      body: JSON.stringify({ action: 'beat', code: S.code, sid: S.sid, ready: S.ready, started: S.started,
+        startedAt: S.startedAt, count: engine.count, left: true, hidden: true }) }).catch(() => {});
+  } catch {}
+}
 async function beat({ keepalive = false } = {}) {
   if (!S.code || !S.sid || (beating && !keepalive)) return;
+  if (S.ended && Date.now() - (S.endedAt || 0) > 11 * 60 * 1000) { stopBeat(); return; }
   beating = true;
   try {
     const j = await api({
@@ -311,13 +352,14 @@ async function beat({ keepalive = false } = {}) {
       hidden: document.visibilityState === 'hidden',
     }, { keepalive });
     setOnline(true);
-    if (j.badCode) { if (!S.ended) { toCodeScreen('수업이 끝났거나 바뀌었어요. 화면의 QR을 다시 찍어 주세요.'); } return; }
+    if (j.badCode) { if (!S.ended) toCodeScreen('수업이 끝났거나 바뀌었어요. 화면의 QR을 다시 찍어 주세요.'); else stopBeat(); return; }
     if (j.session) applySession(j.session);
   } catch { setOnline(false); }
   finally { beating = false; }
 }
 function setOnline(ok) { if (!ok) $('status').textContent = '📶 인터넷 연결이 불안정해요 (개수는 계속 세고 있어요)'; else if ($('status').textContent.startsWith('📶')) $('status').textContent = ''; }
 
+window.addEventListener('pagehide', sendLeave);
 document.addEventListener('visibilitychange', () => {
   beat({ keepalive: true });   // 다른 앱으로 나가면 바로 본부에 알림
   if (document.visibilityState === 'visible') requestWakeLock();
@@ -446,7 +488,7 @@ async function init() {
     try {
       const j = await api({ action: 'join', code: S.code, sid: S.sid });
       if (j.badCode) { localStorage.removeItem(storeKey()); return toCodeScreen('수업이 끝났거나 바뀌었어요. 화면의 QR을 다시 찍어 주세요.'); }
-      if (j.ok) { await preload; return enterWorkout(j.session, saved); }
+      if (j.ok) { await preload; return enterWorkout(j.session, mergeResume(saved, j.prev)); }
     } catch {}
   }
   show('sidScreen');

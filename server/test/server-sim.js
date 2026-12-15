@@ -128,6 +128,31 @@ check('두 번 종료 방지', admin('end').ok, false);
   check('종료 후 달성 → done', L.computeLight({ count: 10, at: 0 }, ended, 999999).light, 'done');
 }
 
+// 다시 들어오면 서버가 기억하는 개수부터
+{
+  const j = post({ action: 'join', code, sid: '20301' });
+  check('재접속 → 이전 개수·시작 여부 돌려줌', [j.prev.count, j.prev.started], [10, true]);
+}
+// 종료 취소 → 같은 코드로 다시 운동 중, 다시 종료해도 기록 중복 없음
+tick(60);
+check('종료 취소', admin('reopen').board.session.phase, 'running');
+check('종료 취소 후 학생도 운동 중', beat('20301', { started: true, count: 12, lastRepAt: NOW }).session.phase, 'running');
+check('다시 종료 → 2명', admin('end').saved, 2);
+check('기록 중복 없음(2행 그대로)', sheets['기록'].getLastRow(), 3);
+check('최신 개수로 다시 기록', sheets['기록'].getRange(2, 8, 1, 1).getValues()[0][0], 12);
+tick(11 * 60);
+check('10분 지나면 종료 취소 불가', admin('reopen').ok, false);
+
+// 앱에서 나감 표시
+{
+  const L = ctx, lobby = { phase: 'lobby', goal: 10 }, run = { phase: 'running', goal: 10, startAt: 1 };
+  check('대기 중 다른 화면 → ⚫ 앱에서 나감', [L.computeLight({ ready: true, hidden: true, at: 1000 }, lobby, 2000).light, L.computeLight({ ready: true, hidden: true, at: 1000 }, lobby, 2000).reason], ['off', '앱에서 나감']);
+  check('대기 중 앱 닫음 → ⚫', L.computeLight({ ready: true, left: true, at: 1000 }, lobby, 2000).light, 'off');
+  check('운동 중 앱 닫음 → 🔴', L.computeLight({ started: true, left: true, at: 1000, lastRepAt: 1000 }, run, 2000).light, 'red');
+  check('운동 중 앱 닫고 끊김 → 🔴 유지', L.computeLight({ started: true, left: true, at: 1000 }, run, 60000).light, 'red');
+  check('다시 돌아옴 → 정상', L.computeLight({ ready: true, at: 1000 }, lobby, 2000).light, 'ready');
+}
+
 // 새 수업 → 새 코드, 이전 코드로는 접속 불가
 const o2 = admin('open', { goal: 15 });
 check('새 수업 코드 다름', o2.board.session.code !== code, true);
