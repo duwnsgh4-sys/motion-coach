@@ -64,6 +64,10 @@
   #gaugeFill { position:absolute; left:0; right:0; top:0; height:0; background:var(--warn); transition:height .06s linear; }
   #gaugeFill.ok { background:var(--accent); }
   #gaugeTarget { position:absolute; left:-2px; right:-2px; height:4px; background:var(--text); top:calc(76.9% - 2px); box-shadow:0 0 0 2px var(--bg); }
+  .gaugeWrap { position:relative; }
+  #gaugeHere { position:absolute; right:calc(100% + 8px); top:76.9%; transform:translateY(-50%); white-space:nowrap;
+    font-size:17px; font-weight:900; color:var(--text); background:var(--panel); border:1px solid var(--line);
+    padding:4px 10px; border-radius:999px; backdrop-filter:blur(8px); }
   #gaugeLabel { font-size:16px; color:var(--dim); font-weight:800; }
 
   /* 안내·응원·카운트다운 */
@@ -153,7 +157,7 @@
     </div>
     <div id="gaugeBox">
       <div id="gaugeLabel">깊이</div>
-      <div id="gauge"><div id="gaugeFill"></div><div id="gaugeTarget"></div></div>
+      <div class="gaugeWrap"><div id="gauge"><div id="gaugeFill"></div><div id="gaugeTarget"></div></div><div id="gaugeHere">여기까지! ▶</div></div>
     </div>
     <div id="toast"></div>
     <div id="cheer"></div>
