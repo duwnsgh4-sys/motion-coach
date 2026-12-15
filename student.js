@@ -1,12 +1,28 @@
 // 학생 앱: QR(수업 코드) → 학번 → 이름 확인 → 시작(준비 완료) → 본부 '전체 시작' → 카운트다운 → 운동 → 종료
-import { Engine } from './engine.js';
-import { EXERCISES, LEVEL_NAMES } from './counter.js';
-import { API_URL, BEAT_MS } from './config.js';
+import { Engine } from './engine.js?v=7';
+import { EXERCISES, LEVEL_NAMES } from './counter.js?v=7';
+import { API_URL, BEAT_MS } from './config.js?v=7';
+
+// 앱 버전: 올릴 때마다 version.json 과 ?v= 를 함께 올림 (tools/bump-version.sh)
+const APP_V = 7;
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const DEBUG = params.has('debug');
 const API = params.get('api') || API_URL;          // 시험용 서버 주소로 바꿀 때만 사용
+
+// 새 버전이 올라왔는데 태블릿이 예전 파일(최대 10분 저장)을 쓰고 있으면 새 주소로 다시 열기
+async function checkVersion() {
+  try {
+    const j = await (await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' })).json();
+    if (j.v > APP_V && params.get('_v') !== String(j.v)) {
+      params.set('_v', j.v);
+      location.replace(`${location.pathname}?${params}`);
+      return true;
+    }
+  } catch {}
+  return false;
+}
 
 const CHEERS = [
   [100, '🎉 목표 달성!'],
@@ -362,7 +378,11 @@ function setOnline(ok) { if (!ok) $('status').textContent = '📶 인터넷 연�
 window.addEventListener('pagehide', sendLeave);
 document.addEventListener('visibilitychange', () => {
   beat({ keepalive: true });   // 다른 앱으로 나가면 바로 본부에 알림
-  if (document.visibilityState === 'visible') requestWakeLock();
+  if (document.visibilityState === 'visible') {
+    requestWakeLock();
+    // 다른 앱에 갔다 오면 안드로이드가 카메라를 꺼 둘 수 있음 → 다시 켜기
+    if (engine.stream) engine.resumeCamera().catch(() => toast('카메라가 꺼졌어요. 새로고침해 주세요.'));
+  }
 });
 
 // ---------- 매 프레임 ----------
@@ -409,18 +429,29 @@ let modelReady = null;   // 모델 내려받기 (한 번만)
 const ensureModel = () => (modelReady = modelReady || engine.loadModel('full'));
 function unlockAudio() {
   try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch {}
-  if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(''); speechSynthesis.speak(u); pickVoice(); }
+  // 안드로이드 크롬은 버튼을 누른 순간에 한 번 말해 둬야 이후 음성이 나옴
+  if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.lang = 'ko-KR'; u.volume = 0.01; speechSynthesis.speak(u); pickVoice(); }
 }
-function pickVoice() { koVoice = speechSynthesis.getVoices().find((v) => /^ko/i.test(v.lang)) || null; }
+function pickVoice() {
+  try { koVoice = speechSynthesis.getVoices().find((v) => /^ko/i.test(v.lang) || /korean|한국/i.test(v.name)) || null; } catch { koVoice = null; }
+}
 if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = pickVoice;
 
+// 숫자는 항상 한국어 음성으로 읽기 (갤럭시탭은 음성 목록이 늦게·안 뜨는 경우가 있어 목록이 없어도 ko-KR로 말함)
+// 음성이 아예 안 되는 기기에서만 삑 소리
 function say(text, { cancel = false } = {}) {
   if (!text || S.session?.sound === false) return;
-  if (!('speechSynthesis' in window) || (!koVoice && speechSynthesis.getVoices().length)) { beep(); return; }
-  if (cancel) speechSynthesis.cancel();
+  if (!('speechSynthesis' in window)) { beep(); return; }
+  if (!koVoice) pickVoice();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'ko-KR'; u.rate = 1.25; if (koVoice) u.voice = koVoice;
-  speechSynthesis.speak(u);
+  u.lang = 'ko-KR'; u.rate = 1.2; if (koVoice) u.voice = koVoice;
+  u.onerror = (e) => { if (e.error !== 'interrupted' && e.error !== 'canceled') beep(); };
+  const busy = speechSynthesis.speaking || speechSynthesis.pending;
+  if (cancel && busy) {
+    // 안드로이드: cancel 직후 바로 speak 하면 무시되는 경우가 있어 살짝 늦춤
+    speechSynthesis.cancel();
+    setTimeout(() => speechSynthesis.speak(u), 60);
+  } else speechSynthesis.speak(u);
 }
 function beep(freq = 880, dur = 0.12, when = 0) {
   if (!audioCtx || S.session?.sound === false) return;
@@ -474,6 +505,8 @@ function bind() {
 }
 
 async function init() {
+  if (await checkVersion()) return;
+  $('ver').textContent = `v${APP_V}`;
   bind(); renderBufs(); renderCount(false);
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     show('codeScreen'); $('codeMsg').textContent = '카메라는 https 주소에서만 켤 수 있어요.'; return;

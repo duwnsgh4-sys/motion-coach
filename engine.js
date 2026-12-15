@@ -1,8 +1,8 @@
 // 동작 인식 엔진: 카메라 → 자세 인식 → 판정 → 이벤트
 // 화면 흐름(학생 앱)과 분리. 판정 로직은 counter.js, 떨림 필터는 filters.js
 import { FilesetResolver, PoseLandmarker } from './lib/vision_bundle.mjs';
-import { RepCounter, EXERCISES, jointAngle, heightRatio, combineSides, VIS_GATE, HipScale } from './counter.js';
-import { LandmarkFilter } from './filters.js';
+import { RepCounter, EXERCISES, jointAngle, heightRatio, combineSides, VIS_GATE, HipScale } from './counter.js?v=7';
+import { LandmarkFilter } from './filters.js?v=7';
 
 const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24],
   [23, 25], [25, 27], [24, 26], [26, 28], [27, 31], [28, 32], [27, 29], [28, 30]];
@@ -135,6 +135,12 @@ export class Engine {
   }
 
   // ---------- 메인 루프 ----------
+  // 다른 앱에서 돌아왔을 때: 카메라가 끊겼으면 다시 켜고, 멈춰 있으면 재생
+  async resumeCamera() {
+    const track = this.stream?.getVideoTracks()[0];
+    if (!track || track.readyState === 'ended') await this.startCamera(this.facing);
+    else if (this.video.paused) await this.video.play();
+  }
   loop() {
     requestAnimationFrame(() => this.loop());
     if (!this.landmarker || this.video.readyState < 2) return;

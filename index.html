@@ -96,6 +96,7 @@
   #endPanel .result { font-size:clamp(80px,14vw,150px); font-weight:900; line-height:1; margin:10px 0; }
 
   /* 진단 모드 */
+  #ver { position:fixed; left:8px; bottom:6px; z-index:30; font-size:12px; color:var(--dim); opacity:.6; pointer-events:none; }
   #debugBar { position:fixed; right:12px; bottom:12px; z-index:30; display:flex; gap:8px; align-items:center; font-size:14px; color:var(--dim); }
 
   @media (max-width:760px) { #countBox { left:10px; padding:10px 16px; min-width:150px; } #gauge { width:42px; } .chip { font-size:16px; padding:8px 12px; } }
@@ -182,11 +183,12 @@
     </div>
   </div>
 
+  <div id="ver"></div>
   <div id="debugBar" class="hidden">
     <span id="debugInfo"></span>
     <button class="tool" id="recBtn">⏺ 기록</button>
   </div>
 
-  <script type="module" src="./student.js"></script>
+  <script type="module" src="./student.js?v=7"></script>
 </body>
 </html>
