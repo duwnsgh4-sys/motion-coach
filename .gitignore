@@ -1,0 +1,6 @@
+server/private/
+tests/logs/
+node_modules/
+tests/*.png
+server/.clasp.json
+.playwright-mcp/

@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<base target="_top">
+<title><?= title ?> 현황판</title>
+<style>
+  :root {
+    --bg: #0b0f14; --panel: #141a22; --line: #253041; --text: #f2f5f8; --sub: #93a1b3;
+    --green: #22c55e; --yellow: #facc15; --red: #ef4444; --blue: #3b82f6; --gray: #4b5563; --gold: #f59e0b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: 'Pretendard', 'Malgun Gothic', system-ui, sans-serif; overflow: hidden; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 1px solid var(--line); background: #1d2632; border-radius: 10px; padding: 8px 14px; }
+  button:hover { filter: brightness(1.2); }
+  button:disabled { opacity: .35; cursor: default; filter: none; }
+  .hidden { display: none !important; }
+
+  /* 레이아웃 */
+  #app { display: grid; grid-template-columns: 1fr 320px; grid-template-rows: auto 1fr; height: 100vh; }
+  header { grid-column: 1 / 3; display: flex; align-items: center; gap: 14px; padding: 10px 18px;
+    border-bottom: 1px solid var(--line); background: #0f141b; }
+  header h1 { margin: 0; font-size: 26px; white-space: nowrap; }
+  .chip { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); font-weight: 700; white-space: nowrap; }
+  .chip.lobby { color: var(--blue); border-color: var(--blue); }
+  .chip.running { color: var(--green); border-color: var(--green); }
+  .chip.ended { color: var(--sub); }
+  #summary { display: flex; gap: 14px; margin-left: auto; font-size: 18px; color: var(--sub); white-space: nowrap; }
+  #summary b { color: var(--text); font-size: 22px; }
+  #net { width: 12px; height: 12px; border-radius: 50%; background: var(--gray); flex: none; }
+  #net.ok { background: var(--green); } #net.bad { background: var(--red); }
+
+  main { overflow: auto; padding: 14px; }
+  aside { border-left: 1px solid var(--line); background: var(--panel); padding: 14px; overflow: auto;
+    display: flex; flex-direction: column; gap: 12px; }
+
+  /* 학생 카드 */
+  #grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(var(--cw, 190px), 1fr)); }
+  .card { position: relative; border-radius: 14px; background: var(--panel); border: 3px solid var(--gray);
+    padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 2px; min-height: var(--ch, 150px); }
+  .card .top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+  .card .name { font-size: var(--nf, 22px); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .sid { font-size: 14px; color: var(--sub); }
+  #grid.nosid .card .sid { display: none; }
+  .card .top, .card .why { line-height: 1.25; }
+  .card .cnt { font-size: var(--cf, 52px); font-weight: 900; line-height: 1; text-align: center; margin-top: auto; }
+  .card .cnt small { font-size: 18px; color: var(--sub); font-weight: 600; }
+  .card .bar { height: 8px; border-radius: 4px; background: #0b0f14; overflow: hidden; }
+  .card .bar i { display: block; height: 100%; width: 0; background: var(--blue); transition: width .4s; }
+  .card .why { font-size: var(--wf, 15px); color: var(--sub); text-align: center; min-height: 20px; }
+  .card .dot { width: 16px; height: 16px; border-radius: 50%; background: var(--gray); flex: none; }
+  .card .kick { position: absolute; top: 4px; right: 4px; padding: 0 7px; font-size: 13px; display: none; }
+  .card:hover .kick { display: block; }
+  .card.green  { border-color: var(--green); }  .card.green .dot { background: var(--green); }
+  .card.yellow { border-color: var(--yellow); background: #2a2610; } .card.yellow .dot { background: var(--yellow); }
+  .card.yellow .why { color: var(--yellow); font-weight: 700; }
+  .card.red { border-color: var(--red); background: #2e1214; animation: blink 1s steps(2) infinite; }
+  .card.red .dot { background: var(--red); } .card.red .why { color: #fca5a5; font-weight: 800; }
+  .card.ready { border-color: var(--blue); } .card.ready .dot { background: var(--blue); }
+  .card.done { border-color: #fde68a; background: linear-gradient(160deg, #d97706, #92400e); }
+  .card.done .dot { background: #fff; } .card.done .sid, .card.done .cnt small { color: #fde68a; }
+  .card.done .bar i { background: #fff; } .card.done .why { color: #fff; font-weight: 800; }
+  .card.off { opacity: .55; }
+  .card.end { border-color: var(--line); } .card.end .why { color: var(--text); font-weight: 700; }
+  @keyframes blink { 50% { border-color: #7f1d1d; } }
+  #empty { color: var(--sub); text-align: center; font-size: 24px; margin-top: 18vh; line-height: 1.7; }
+
+  /* 오른쪽: QR + 조작 */
+  #qrBox { background: #fff; border-radius: 14px; padding: 10px; text-align: center; color: #111; }
+  #qr svg { width: 100%; height: auto; display: block; }
+  #qrBox .code { font-size: 44px; font-weight: 900; letter-spacing: 6px; }
+  #qrBox .hint { font-size: 14px; color: #555; word-break: break-all; }
+  .group { display: flex; flex-direction: column; gap: 6px; }
+  .group label { font-size: 14px; color: var(--sub); }
+  .seg { display: flex; gap: 4px; }
+  .seg button { flex: 1; padding: 8px 4px; }
+  .seg button.on { background: var(--blue); border-color: var(--blue); font-weight: 800; }
+  .goalRow { display: flex; gap: 4px; align-items: center; }
+  .goalRow input { width: 90px; text-align: center; font-size: 26px; font-weight: 800; background: #0b0f14;
+    border: 1px solid var(--line); border-radius: 10px; padding: 4px; }
+  .goalRow button { padding: 8px 10px; }
+  .big { font-size: 22px; font-weight: 800; padding: 14px; border-radius: 14px; }
+  #btnOpen { background: #1e3a8a; border-color: var(--blue); }
+  #btnStart { background: #14532d; border-color: var(--green); font-size: 26px; }
+  #btnEnd { background: #4c1d1d; border-color: var(--red); }
+  .small { display: flex; gap: 6px; } .small button { flex: 1; font-size: 14px; padding: 6px; }
+  #msg { min-height: 22px; font-size: 15px; color: var(--yellow); text-align: center; }
+
+  /* 카운트다운 */
+  #countdown { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.6);
+    font-size: 40vh; font-weight: 900; z-index: 20; pointer-events: none; }
+
+  /* 창 */
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: grid; place-items: center; z-index: 30; }
+  .modal .box { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 22px;
+    width: min(560px, 92vw); display: flex; flex-direction: column; gap: 12px; }
+  .modal h2 { margin: 0; }
+  .modal input, .modal textarea { background: #0b0f14; border: 1px solid var(--line); border-radius: 10px; padding: 10px; width: 100%; }
+  .modal textarea { height: 260px; font-family: Consolas, monospace; font-size: 14px; }
+  .modal .row { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+  .modal .note { color: var(--sub); font-size: 14px; line-height: 1.5; }
+  #pinBox input { font-size: 32px; text-align: center; letter-spacing: 10px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div id="net" title="서버 연결"></div>
+    <h1>🏋️ <span id="title"><?= title ?></span></h1>
+    <span id="phase" class="chip">수업 없음</span>
+    <span id="planChip" class="chip hidden"></span>
+    <div id="summary"></div>
+  </header>
+
+  <main>
+    <div id="grid"></div>
+    <div id="empty">수업을 열면 QR코드가 나타나요.<br>학생들이 QR을 찍고 학번을 넣으면 여기에 카드가 생겨요.</div>
+  </main>
+
+  <aside>
+    <div id="qrBox" class="hidden">
+      <div id="qr"></div>
+      <div>수업 코드</div>
+      <div class="code" id="code">----</div>
+      <div class="hint" id="qrHint"></div>
+    </div>
+
+    <div class="group">
+      <label>운동</label>
+      <div class="seg" id="segEx">
+        <button data-v="squat">스쿼트</button><button data-v="pushup">팔굽혀펴기</button>
+      </div>
+    </div>
+    <div class="group">
+      <label>난이도</label>
+      <div class="seg" id="segLv">
+        <button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="strict">엄격</button>
+      </div>
+    </div>
+    <div class="group">
+      <label>목표 개수</label>
+      <div class="goalRow">
+        <button data-d="-5">−5</button><button data-d="-1">−1</button>
+        <input id="goal" type="number" min="1" max="999" value="30">
+        <button data-d="1">+1</button><button data-d="5">+5</button>
+      </div>
+    </div>
+    <div class="group">
+      <label>태블릿 소리 (숫자 세기·응원)</label>
+      <div class="seg" id="segSound"><button data-v="1">켜기</button><button data-v="0">끄기</button></div>
+    </div>
+
+    <button id="btnOpen" class="big">📢 수업 열기</button>
+    <button id="btnStart" class="big hidden">▶ 전체 시작</button>
+    <button id="btnEnd" class="big hidden">■ 종료 · 기록 저장</button>
+    <div id="msg"></div>
+
+    <div class="small" style="margin-top:auto">
+      <button id="btnRoster">📋 명렬표</button>
+      <button id="btnSettings">⚙ 설정</button>
+      <button id="btnFull">⛶ 전체화면</button>
+    </div>
+  </aside>
+</div>
+
+<div id="countdown" class="hidden"></div>
+
+<!-- PIN -->
+<div id="pinModal" class="modal">
+  <div class="box" id="pinBox">
+    <h2>본부 PIN</h2>
+    <input id="pinInput" type="password" inputmode="numeric" autocomplete="off">
+    <div class="note" id="pinMsg">현황판을 조작하려면 PIN을 입력하세요.</div>
+    <div class="row"><button id="pinOk" class="big">확인</button></div>
+  </div>
+</div>
+
+<!-- 명렬표 -->
+<div id="rosterModal" class="modal hidden">
+  <div class="box">
+    <h2>📋 명렬표 붙여넣기</h2>
+    <div class="note">엑셀에서 <b>학번 · 이름</b> 두 칸(또는 학년 · 반 · 번호 · 이름 네 칸)을 복사해 붙여넣으세요.<br>
+      학번은 5자리(예: 20312). 이미 있는 학번은 이름이 바뀌고, 새 학번은 추가됩니다.</div>
+    <textarea id="rosterText" placeholder="20301	홍길동&#10;20302	김철수"></textarea>
+    <label class="note"><input type="checkbox" id="rosterReplace" style="width:auto"> 기존 명렬표를 모두 지우고 새로 넣기</label>
+    <div class="row"><span id="rosterMsg" class="note" style="margin-right:auto"></span>
+      <button data-close>닫기</button><button id="rosterSave">올리기</button></div>
+  </div>
+</div>
+
+<!-- 설정 -->
+<div id="setModal" class="modal hidden">
+  <div class="box">
+    <h2>⚙ 설정</h2>
+    <label class="note">현황판 제목</label><input id="setTitle">
+    <label class="note">학생 앱 주소 (QR코드에 들어갈 주소)</label><input id="setUrl" placeholder="https://....github.io/motion-coach/">
+    <label class="note">새 본부 PIN (바꿀 때만 입력)</label><input id="setPin" type="password" inputmode="numeric" autocomplete="new-password">
+    <div class="note">기본 운동·난이도·목표는 수업을 열 때 고른 값이 저장됩니다.</div>
+    <div class="row"><span id="setMsg" class="note" style="margin-right:auto"></span>
+      <button data-close>닫기</button><button id="setSave">저장</button></div>
+  </div>
+</div>
+
+<?!= include('Qr') ?>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var EX = { squat: '스쿼트', pushup: '팔굽혀펴기' };
+  var LV = { easy: '쉬움', normal: '보통', strict: '엄격' };
+  var POLL_MS = 2000;
+
+  var pin = sessionStorage.getItem('mc-pin') || '';
+  var board = null, settings = {}, offset = 0, busy = false, pollTimer = null;
+  var form = { exercise: 'squat', level: 'normal', goal: 30, sound: true };
+  var formTouched = false, goalTimer = null;
+
+  // ---------------- 서버 호출 (구글 / 이 PC 시험 서버) ----------------
+  function call(action, data) {
+    var req = { pin: pin, action: action, data: data || {} };
+    var t0 = Date.now();
+    var done = function (res) {
+      if (res && res.now) offset = res.now - (t0 + Date.now()) / 2;
+      $('net').className = res && res.ok ? 'ok' : 'bad';
+      return res;
+    };
+    if (window.google && google.script && google.script.run) {
+      return new Promise(function (ok) {
+        google.script.run.withSuccessHandler(function (r) { ok(done(r)); })
+          .withFailureHandler(function (e) { ok(done({ ok: false, error: '서버 연결 실패: ' + (e && e.message || e), net: true })); })
+          .api(req);
+      });
+    }
+    return fetch(window.MOCK_API || '/mock-api', { method: 'POST', body: JSON.stringify(req) })
+      .then(function (r) { return r.json(); })
+      .catch(function (e) { return { ok: false, error: '서버 연결 실패', net: true }; })
+      .then(done);
+  }
+
+  function apply(res) {
+    if (!res) return;
+    if (res.badPin) { showPin('PIN 번호가 맞지 않습니다.'); return; }
+    if (!res.ok) { if (!res.net) say(res.error || '오류'); return; }
+    if (res.settings) settings = res.settings;
+    if (res.board) { board = res.board; render(); }
+  }
+
+  function poll() {
+    clearTimeout(pollTimer);
+    if (!pin) return;
+    call('board').then(function (res) {
+      if (!busy) apply(res);
+      pollTimer = setTimeout(poll, POLL_MS);
+    });
+  }
+
+  function act(action, data, okMsg) {
+    busy = true; setButtons(true);
+    return call(action, data).then(function (res) {
+      busy = false;
+      apply(res);
+      if (res && res.ok && okMsg) say(typeof okMsg === 'function' ? okMsg(res) : okMsg);
+      setButtons(false);
+      return res;
+    });
+  }
+
+  var sayTimer;
+  function say(t) { $('msg').textContent = t || ''; clearTimeout(sayTimer); sayTimer = setTimeout(function () { $('msg').textContent = ''; }, 6000); }
+
+  // ---------------- 화면 그리기 ----------------
+  function sess() { return board && board.session; }
+
+  function render() {
+    var s = sess(), phase = s ? s.phase : '';
+    $('title').textContent = settings.title || $('title').textContent;
+    var pc = $('phase');
+    pc.className = 'chip ' + phase;
+    pc.textContent = !s ? '수업 없음' : phase === 'lobby' ? '대기 중 · 입장하세요' : phase === 'running' ? '운동 중' : '종료됨';
+
+    if (s && !formTouched) form = { exercise: s.exercise, level: s.level, goal: s.goal, sound: s.sound !== false };
+    if (!s && !formTouched) form = { exercise: settings.defaultExercise || 'squat', level: settings.defaultLevel || 'normal',
+      goal: +settings.defaultGoal || 30, sound: form.sound };
+    renderForm(phase);
+
+    var plan = $('planChip');
+    if (s) { plan.classList.remove('hidden'); plan.textContent = EX[s.exercise] + ' · ' + LV[s.level] + ' · 목표 ' + s.goal + '개'; }
+    else plan.classList.add('hidden');
+
+    // QR: 대기 중·운동 중 (늦게 온 학생도 들어올 수 있게)
+    var showQr = s && phase !== 'ended';
+    $('qrBox').classList.toggle('hidden', !showQr);
+    if (showQr) drawQr(s.code);
+
+    $('btnOpen').classList.toggle('hidden', phase === 'lobby' || phase === 'running');
+    $('btnOpen').textContent = phase === 'ended' ? '📢 새 수업 열기' : '📢 수업 열기';
+    $('btnStart').classList.toggle('hidden', phase !== 'lobby');
+    $('btnEnd').classList.toggle('hidden', !(phase === 'lobby' || phase === 'running'));
+    $('btnEnd').textContent = phase === 'lobby' ? '■ 수업 닫기' : '■ 종료 · 기록 저장';
+
+    renderSummary();
+    renderGrid();
+    renderCountdown();
+  }
+
+  function renderForm(phase) {
+    var lockEx = phase === 'running';   // 운동 중에는 운동·난이도 고정
+    segOn('segEx', form.exercise, lockEx);
+    segOn('segLv', form.level, lockEx);
+    segOn('segSound', form.sound ? '1' : '0', false);
+    if (document.activeElement !== $('goal')) $('goal').value = form.goal;
+  }
+  function segOn(id, v, disabled) {
+    [].forEach.call($(id).children, function (b) { b.classList.toggle('on', b.dataset.v === v); b.disabled = disabled; });
+  }
+
+  function renderSummary() {
+    var b = board, s = sess();
+    if (!b || !s) { $('summary').innerHTML = ''; return; }
+    var m = b.summary, parts = ['참가 <b>' + m.total + '</b>명'];
+    if (s.phase === 'lobby') parts.push('준비 <b>' + m.ready + '</b>');
+    else {
+      parts.push('🏆 달성 <b>' + m.done + '</b>');
+      if (m.yellow) parts.push('🟡 <b>' + m.yellow + '</b>');
+      if (m.red) parts.push('🔴 <b>' + m.red + '</b>');
+      parts.push('합계 <b>' + m.count + '</b>개');
+    }
+    if (m.off) parts.push('⚫ <b>' + m.off + '</b>');
+    $('summary').innerHTML = parts.join('&nbsp;·&nbsp;');
+  }
+
+  function renderGrid() {
+    var list = (board && board.students) || [];
+    $('empty').classList.toggle('hidden', list.length > 0);
+    if (!sess()) $('empty').innerHTML = '수업을 열면 QR코드가 나타나요.<br>학생들이 QR을 찍고 학번을 넣으면 여기에 카드가 생겨요.';
+    else if (!list.length) $('empty').innerHTML = '태블릿으로 QR코드를 찍거나<br>수업 코드 <b>' + sess().code + '</b> 를 입력하세요.';
+    fitGrid(list.length);
+    var grid = $('grid'), goal = sess() ? sess().goal : 0;
+    var seen = {};
+    list.forEach(function (st) {
+      seen[st.sid] = 1;
+      var el = grid.querySelector('[data-sid="' + st.sid + '"]');
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'card'; el.dataset.sid = st.sid;
+        el.innerHTML = '<button class="kick" title="목록에서 빼기">✕</button>' +
+          '<div class="top"><span class="name"></span><span class="dot"></span></div>' +
+          '<div class="sid"></div><div class="cnt"></div><div class="bar"><i></i></div><div class="why"></div>';
+        el.querySelector('.kick').onclick = function () { kick(st.sid); };
+        grid.appendChild(el);
+      }
+      el.className = 'card ' + st.light;
+      el.querySelector('.name').textContent = st.name;
+      el.querySelector('.sid').textContent = sidLabel(st.sid);
+      el.querySelector('.cnt').innerHTML = st.count + '<small> / ' + goal + '</small>';
+      el.querySelector('.bar i').style.width = st.pct + '%';
+      el.querySelector('.why').textContent = reasonText(st);
+    });
+    // 순서 맞추기 + 빠진 카드 지우기
+    [].slice.call(grid.children).forEach(function (el) { if (!seen[el.dataset.sid]) el.remove(); });
+    list.forEach(function (st) { grid.appendChild(grid.querySelector('[data-sid="' + st.sid + '"]')); });
+  }
+
+  function reasonText(st) {
+    if (st.light === 'done') return '🏆 목표 달성!';
+    if (st.light === 'ready') return '✅ 준비 완료';
+    if (st.light === 'red') return '🔴 ' + st.reason;
+    if (st.light === 'yellow') return '🟡 ' + st.reason;
+    if (st.light === 'off') return '⚫ ' + st.reason;
+    return st.reason;
+  }
+  function sidLabel(sid) { return +sid.charAt(0) + '학년 ' + +sid.substr(1, 2) + '반 ' + +sid.substr(3, 2) + '번'; }
+
+  // 학생 수에 맞춰 카드 크기 조절 (30명이 한 화면에 보이게)
+  function fitGrid(n) {
+    var main = document.querySelector('main');
+    var W = main.clientWidth - 28, H = main.clientHeight - 28;
+    if (!n || W <= 0 || H <= 0) return;
+    var best = { cols: 1, score: 0, h: 0 };
+    for (var cols = 1; cols <= Math.min(n, 10); cols++) {
+      var rows = Math.ceil(n / cols);
+      var w = (W - (cols - 1) * 10) / cols, h = (H - (rows - 1) * 10) / rows;
+      var score = Math.min(w, h * 1.4);          // 카드가 너무 납작하거나 길쭉하지 않게
+      if (w >= 120 && score > best.score) best = { cols: cols, score: score, h: Math.floor(Math.min(h, w)) };
+    }
+    if (!best.score) best = { cols: Math.max(1, Math.floor(W / 130)), h: 100 };
+    var g = $('grid').style;
+    var h = Math.max(90, Math.min(best.h, 320));
+    var nf = Math.max(15, Math.min(h * 0.14, 26)), wf = Math.max(12, Math.min(h * 0.10, 17));
+    var showSid = h >= 165;                                   // 작은 카드에서는 학번 줄 숨김
+    // 숫자 크기 = 카드 높이 − (이름 + 학번 + 막대 + 상태글 + 여백)
+    var rest = nf * 1.25 + (showSid ? 20 : 0) + 8 + wf * 1.35 + 8 + 30 + 4;
+    g.setProperty('--ch', h + 'px');
+    g.setProperty('--cf', Math.max(22, Math.min(h - rest, 110)) + 'px');
+    g.setProperty('--nf', nf + 'px');
+    g.setProperty('--wf', wf + 'px');
+    $('grid').classList.toggle('nosid', !showSid);
+    g.gridTemplateColumns = 'repeat(' + best.cols + ', 1fr)';
+  }
+
+  var qrFor = '';
+  function drawQr(code) {
+    var base = settings.studentUrl || '';
+    var url = base ? base + (base.indexOf('?') >= 0 ? '&' : '?') + 'c=' + code : '';
+    $('code').textContent = code;
+    if (url === qrFor) return;
+    qrFor = url;
+    if (!url) {
+      $('qr').innerHTML = '<div style="padding:30px 10px;color:#b45309">⚙ 설정에서 <b>학생 앱 주소</b>를 넣으면 QR코드가 생겨요.</div>';
+      $('qrHint').textContent = '';
+      return;
+    }
+    var qr = qrcode(0, 'M'); qr.addData(url); qr.make();
+    $('qr').innerHTML = qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
+    $('qrHint').textContent = url.replace(/^https?:\/\//, '');
+  }
+
+  // 전체 시작 카운트다운 (서버 시각 기준)
+  var cdTimer = null;
+  function renderCountdown() {
+    var s = sess();
+    clearInterval(cdTimer);
+    var tick = function () {
+      var left = s && s.phase === 'running' ? (s.startAt - (Date.now() + offset)) / 1000 : -9;
+      var el = $('countdown');
+      if (left > 0) { el.classList.remove('hidden'); el.textContent = Math.ceil(left); }
+      else if (left > -1) { el.classList.remove('hidden'); el.textContent = '시작!'; el.style.fontSize = '25vh'; }
+      else { el.classList.add('hidden'); el.style.fontSize = ''; clearInterval(cdTimer); }
+    };
+    tick();
+    if (s && s.phase === 'running' && s.startAt + 1000 > Date.now() + offset) cdTimer = setInterval(tick, 100);
+  }
+
+  function setButtons(dis) { ['btnOpen', 'btnStart', 'btnEnd'].forEach(function (id) { $(id).disabled = dis; }); }
+
+  // ---------------- 조작 ----------------
+  function sendConfig(part) {
+    var s = sess();
+    if (!s || s.phase === 'ended') return;   // 수업 열기 전에는 폼 값만 바꿔 둠
+    act('config', part).then(function () { formTouched = false; });
+  }
+  function bindSeg(id, key, conv) {
+    $(id).addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b || b.disabled) return;
+      form[key] = conv ? conv(b.dataset.v) : b.dataset.v; formTouched = true;
+      renderForm(sess() ? sess().phase : '');
+      var part = {}; part[key] = form[key]; sendConfig(part);
+    });
+  }
+  bindSeg('segEx', 'exercise'); bindSeg('segLv', 'level');
+  bindSeg('segSound', 'sound', function (v) { return v === '1'; });
+
+  function setGoal(v) {
+    v = Math.max(1, Math.min(999, Math.floor(+v) || 1));
+    form.goal = v; formTouched = true; $('goal').value = v;
+    clearTimeout(goalTimer);
+    goalTimer = setTimeout(function () { sendConfig({ goal: v }); }, 600);   // 연속 클릭은 한 번에 보내기
+  }
+  document.querySelectorAll('.goalRow button').forEach(function (b) {
+    b.onclick = function () { setGoal(form.goal + +b.dataset.d); };
+  });
+  $('goal').addEventListener('change', function () { setGoal($('goal').value); });
+
+  $('btnOpen').onclick = function () {
+    formTouched = false;
+    act('open', { exercise: form.exercise, level: form.level, goal: form.goal, sound: form.sound },
+      function () { return '수업이 열렸어요. 학생들이 QR을 찍게 해 주세요.'; });
+  };
+  $('btnStart').onclick = function () {
+    var m = board ? board.summary : { total: 0, ready: 0 };
+    if (!m.total) { say('아직 들어온 학생이 없어요.'); return; }
+    var notReady = m.total - m.ready - (m.done || 0);
+    if (notReady > 0 && !confirm('준비 안 된 학생이 ' + notReady + '명 있어요.\n(준비 안 한 학생은 시작 버튼을 누르면 바로 따라 들어옵니다)\n\n지금 전체 시작할까요?')) return;
+    act('start', {}, '카운트다운 시작!');
+  };
+  $('btnEnd').onclick = function () {
+    var s = sess(); if (!s) return;
+    var q = s.phase === 'running' ? '운동을 종료하고 결과를 시트 \'기록\'에 저장할까요?' : '대기 중인 수업을 닫을까요? (기록은 저장되지 않아요)';
+    if (!confirm(q)) return;
+    act('end', {}, function (r) { return s.phase === 'running' ? '종료! ' + (r.saved || 0) + '명 기록 저장됨' : '수업을 닫았어요.'; });
+  };
+  function kick(sid) {
+    var st = (board.students || []).filter(function (x) { return x.sid === sid; })[0];
+    if (!confirm((st ? st.name + ' (' + sidLabel(sid) + ')' : sid) + ' 학생을 목록에서 뺄까요?\n(잘못 들어온 경우에만 사용)')) return;
+    act('kick', { sid: sid });
+  }
+
+  // 모달
+  function openModal(id) { $(id).classList.remove('hidden'); }
+  document.querySelectorAll('[data-close]').forEach(function (b) { b.onclick = function () { b.closest('.modal').classList.add('hidden'); }; });
+  $('btnRoster').onclick = function () { $('rosterMsg').textContent = ''; openModal('rosterModal'); };
+  $('rosterSave').onclick = function () {
+    var text = $('rosterText').value, rep = $('rosterReplace').checked;
+    if (!text.trim()) { $('rosterMsg').textContent = '붙여넣은 내용이 없어요.'; return; }
+    if (rep && !confirm('기존 명렬표를 모두 지우고 새로 넣을까요?')) return;
+    $('rosterMsg').textContent = '올리는 중…';
+    act('importRoster', { text: text, replace: rep }).then(function (r) {
+      if (!r || !r.ok) { $('rosterMsg').textContent = (r && r.error) || '실패'; return; }
+      $('rosterMsg').textContent = r.imported + '명 저장' + (r.bad && r.bad.length ? ' · 읽지 못한 줄: ' + r.bad.slice(0, 10).join(', ') + (r.bad.length > 10 ? '…' : '') : '');
+      $('rosterText').value = '';
+    });
+  };
+  $('btnSettings').onclick = function () {
+    $('setTitle').value = settings.title || ''; $('setUrl').value = settings.studentUrl || ''; $('setPin').value = '';
+    $('setMsg').textContent = ''; openModal('setModal');
+  };
+  $('setSave').onclick = function () {
+    var d = { title: $('setTitle').value.trim(), studentUrl: $('setUrl').value.trim(),
+      defaultExercise: form.exercise, defaultLevel: form.level, defaultGoal: form.goal };
+    var np = $('setPin').value.trim();
+    if (np) {
+      if (!/^\d{4,8}$/.test(np)) { $('setMsg').textContent = 'PIN은 숫자 4~8자리로 해 주세요.'; return; }
+      if (!confirm('본부 PIN을 바꿀까요? 새 PIN을 꼭 기억하세요.')) return;
+      d.pinMain = np;
+    }
+    if (d.studentUrl && !/^https:\/\//.test(d.studentUrl)) { $('setMsg').textContent = '학생 앱 주소는 https:// 로 시작해야 해요. (카메라 때문)'; return; }
+    act('saveSettings', d).then(function (r) {
+      if (!r || !r.ok) { $('setMsg').textContent = (r && r.error) || '실패'; return; }
+      if (np) { pin = np; sessionStorage.setItem('mc-pin', pin); }
+      qrFor = null; render();
+      $('setModal').classList.add('hidden'); say('설정을 저장했어요.');
+    });
+  };
+  $('btnFull').onclick = function () {
+    if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(function () {});
+  };
+
+  // PIN
+  function showPin(m) {
+    clearTimeout(pollTimer); pin = ''; sessionStorage.removeItem('mc-pin');
+    $('pinMsg').textContent = m || '현황판을 조작하려면 PIN을 입력하세요.';
+    openModal('pinModal'); $('pinInput').value = ''; $('pinInput').focus();
+  }
+  function tryPin() {
+    var p = $('pinInput').value.trim(); if (!p) return;
+    pin = p; $('pinMsg').textContent = '확인 중…';
+    call('board').then(function (res) {
+      if (res && res.ok) {
+        sessionStorage.setItem('mc-pin', pin); $('pinModal').classList.add('hidden');
+        apply(res); poll();
+      } else if (res && res.badPin) showPin('PIN 번호가 맞지 않습니다.');
+      else $('pinMsg').textContent = (res && res.error) || '서버 연결 실패';
+    });
+  }
+  $('pinOk').onclick = tryPin;
+  $('pinInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') tryPin(); });
+
+  window.addEventListener('resize', function () { if (board) fitGrid((board.students || []).length); });
+
+  if (pin) { $('pinModal').classList.add('hidden'); poll(); } else showPin();
+})();
+</script>
+</body>
+</html>

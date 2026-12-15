@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b0f14">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏋️</text></svg>">
+<title>모션 코치 · 체력 단련 카운터</title>
+<style>
+  :root {
+    --bg: #0b0f14; --panel: rgba(12, 17, 24, .78); --line: rgba(255,255,255,.12);
+    --text: #f2f5f8; --dim: #9aa6b2; --accent: #38e08c; --warn: #ffb547; --hot: #ff5c7a;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+    overflow: hidden; user-select: none; -webkit-user-select: none; }
+  button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+
+  #stage { position: fixed; inset: 0; }
+  #view { width: 100%; height: 100%; display: block; }
+  video { display: none; }
+
+  /* 시작 화면 */
+  #start { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); z-index: 20; }
+  #start .box { text-align: center; padding: 32px; max-width: 560px; }
+  #start h1 { font-size: clamp(32px, 6vw, 56px); margin: 0 0 8px; letter-spacing: -1px; }
+  #start p { color: var(--dim); font-size: 18px; line-height: 1.6; margin: 0 0 28px; }
+  #startBtn { background: var(--accent); color: #06210f; font-size: 26px; font-weight: 800;
+    padding: 20px 56px; border-radius: 999px; }
+  #startBtn:disabled { opacity: .5; }
+  #startMsg { margin-top: 18px; color: var(--warn); font-size: 16px; min-height: 1.4em; }
+
+  /* 상단 바 */
+  .bar { position: fixed; left: 0; right: 0; display: flex; gap: 10px; align-items: center;
+    padding: 12px max(14px, env(safe-area-inset-right)) 12px max(14px, env(safe-area-inset-left)); z-index: 5; flex-wrap: wrap; }
+  #top { top: 0; background: linear-gradient(var(--bg), transparent); }
+  #bottom { bottom: 0; background: linear-gradient(transparent, var(--bg)); justify-content: center;
+    padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+  .seg { display: flex; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 4px; backdrop-filter: blur(8px); }
+  .seg button { background: transparent; padding: 12px 20px; border-radius: 10px; font-size: 20px; font-weight: 700; color: var(--dim); }
+  .seg button.on { background: var(--text); color: var(--bg); }
+  .spacer { flex: 1; }
+  .icon { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; font-size: 20px; font-weight: 700; backdrop-filter: blur(8px); }
+  .icon.on { border-color: var(--accent); color: var(--accent); }
+  .icon.rec { border-color: var(--hot); color: #fff; background: var(--hot); animation: blink 1.2s infinite; }
+  @keyframes blink { 50% { opacity: .65; } }
+  #settings .card { max-height: 92vh; overflow-y: auto; }
+
+  /* 횟수 */
+  #countBox { position: fixed; left: max(20px, env(safe-area-inset-left)); top: 50%; transform: translateY(-50%);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 28px; padding: 18px 34px 22px;
+    text-align: center; backdrop-filter: blur(8px); z-index: 4; min-width: 200px; }
+  #exName { font-size: 20px; color: var(--dim); font-weight: 700; }
+  #count { font-size: clamp(110px, 17vw, 200px); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -4px; }
+  #count.pop { animation: pop .35s ease-out; }
+  @keyframes pop { 0% { transform: scale(1.35); color: var(--accent); } 100% { transform: scale(1); } }
+  #goalText { font-size: 22px; color: var(--dim); font-weight: 700; }
+
+  /* 깊이 게이지 */
+  #gaugeBox { position: fixed; right: max(20px, env(safe-area-inset-right)); top: 50%; transform: translateY(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 4; }
+  #gauge { position: relative; width: 64px; height: min(52vh, 420px); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 32px; overflow: hidden; backdrop-filter: blur(8px); }
+  #gaugeFill { position: absolute; left: 0; right: 0; top: 0; height: 0; background: var(--warn); transition: height .06s linear; }
+  #gaugeFill.ok { background: var(--accent); }
+  #gaugeTarget { position: absolute; left: -2px; right: -2px; height: 4px; background: var(--text); box-shadow: 0 0 0 2px var(--bg); }
+  #gaugeLabel, #angleLabel { font-size: 16px; color: var(--dim); font-weight: 700; text-align: center; }
+  #angleLabel { font-size: 22px; color: var(--text); font-variant-numeric: tabular-nums; }
+
+  /* 안내 메시지 */
+  #toast { position: fixed; left: 50%; top: 22%; transform: translateX(-50%); z-index: 6;
+    background: var(--panel); border: 2px solid var(--warn); color: var(--warn); padding: 14px 28px; border-radius: 18px;
+    font-size: 30px; font-weight: 800; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; backdrop-filter: blur(8px); }
+  #toast.show { opacity: 1; }
+  #toast.good { border-color: var(--accent); color: var(--accent); }
+  #status { position: fixed; left: 50%; bottom: 236px; transform: translateX(-50%); z-index: 4;
+    color: var(--dim); font-size: 18px; text-align: center; pointer-events: none; text-shadow: 0 1px 4px #000; }
+
+  /* 설정 패널 */
+  #settings { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 10; display: none; place-items: center; }
+  #settings.open { display: grid; }
+  #settings .card { background: #121922; border: 1px solid var(--line); border-radius: 24px; padding: 26px 28px; width: min(560px, 92vw); }
+  #settings h2 { margin: 0 0 18px; font-size: 26px; }
+  .row { margin-bottom: 22px; }
+  .row label { display: block; font-size: 18px; color: var(--dim); margin-bottom: 10px; font-weight: 700; }
+  .row .val { color: var(--text); }
+  input[type=range] { width: 100%; height: 40px; accent-color: var(--accent); }
+  .help { font-size: 15px; color: var(--dim); line-height: 1.5; margin-top: 6px; }
+  #closeSettings { width: 100%; background: var(--accent); color: #06210f; font-size: 22px; font-weight: 800; padding: 16px; border-radius: 14px; }
+
+  /* 목표 달성 */
+  #celebrate { position: fixed; inset: 0; display: none; place-items: center; z-index: 8; background: rgba(4, 30, 16, .7); }
+  #celebrate.show { display: grid; animation: fade .3s; }
+  #celebrate div { font-size: clamp(48px, 9vw, 96px); font-weight: 900; color: var(--accent); text-align: center; }
+  #celebrate small { display: block; font-size: 24px; color: var(--text); margin-top: 12px; font-weight: 700; }
+  @keyframes fade { from { opacity: 0; } }
+
+  @media (max-width: 760px) {
+    .seg button { padding: 10px 12px; font-size: 17px; }
+    #countBox { left: 12px; padding: 12px 18px; min-width: 140px; }
+    #gauge { width: 44px; }
+  }
+</style>
+</head>
+<body>
+  <div id="start">
+    <div class="box">
+      <h1>🏋️ 모션 코치</h1>
+      <p>태블릿을 거치대에 세우고 몸 전체가 화면에 보이게 서세요.<br>
+         카메라 영상은 이 기기 안에서만 분석되고<br>어디에도 저장·전송되지 않아요.</p>
+      <button id="startBtn" disabled>준비 중…</button>
+      <div id="startMsg"></div>
+    </div>
+  </div>
+
+  <div id="stage">
+    <video id="video" playsinline muted></video>
+    <canvas id="view"></canvas>
+  </div>
+
+  <div class="bar" id="top">
+    <div class="seg" id="exSeg">
+      <button data-ex="squat" class="on">스쿼트</button>
+      <button data-ex="pushup">팔굽혀펴기</button>
+    </div>
+    <div class="seg" id="lvSeg">
+      <button data-lv="easy">쉬움</button>
+      <button data-lv="normal" class="on">보통</button>
+      <button data-lv="strict">엄격</button>
+    </div>
+    <div class="spacer"></div>
+    <button class="icon" id="recBtn">⏺ 기록</button>
+    <button class="icon" id="soundBtn">🔊 소리</button>
+    <button class="icon" id="settingsBtn">⚙️ 설정</button>
+  </div>
+
+  <div id="countBox">
+    <div id="exName">스쿼트</div>
+    <div id="count">0</div>
+    <div id="goalText">목표 없음</div>
+  </div>
+
+  <div id="gaugeBox">
+    <div id="gaugeLabel">깊이</div>
+    <div id="gauge"><div id="gaugeFill"></div><div id="gaugeTarget"></div></div>
+    <div id="angleLabel">–°</div>
+  </div>
+
+  <div id="toast"></div>
+  <div id="status"></div>
+
+  <div class="bar" id="bottom">
+    <div class="seg" id="goalSeg">
+      <button data-goal="0" class="on">목표 ∞</button>
+      <button data-goal="10">10회</button>
+      <button data-goal="20">20회</button>
+      <button data-goal="30">30회</button>
+    </div>
+    <button class="icon" id="resetBtn">↺ 다시 시작</button>
+    <button class="icon" id="camBtn">🔄 카메라</button>
+    <button class="icon" id="fsBtn">⛶ 전체화면</button>
+  </div>
+
+  <div id="settings">
+    <div class="card">
+      <h2>⚙️ 세부 설정</h2>
+      <div class="row">
+        <label>1회로 인정하는 깊이: <span class="val" id="depthVal"></span></label>
+        <input type="range" id="depth" min="15" max="90" step="1">
+        <div class="help">편 자세에서 이만큼 굽히면 1회로 셉니다. 숫자가 작을수록 너그러워요.<br>
+          (난이도 버튼을 누르면 기본값으로 돌아가요)</div>
+      </div>
+      <div class="row">
+        <label>올라올 때 허용 범위: <span class="val" id="tolVal"></span></label>
+        <input type="range" id="tol" min="5" max="35" step="1">
+        <div class="help">끝까지 다 펴지 않아도 이 범위 안까지 올라오면 인정해요. 숫자가 클수록 너그러워요.</div>
+      </div>
+      <div class="row">
+        <label>인식 방식</label>
+        <div class="seg" id="modelSeg">
+          <button data-model="full" class="on">정확하게</button>
+          <button data-model="lite">빠르게 (느린 기기용)</button>
+        </div>
+      </div>
+      <div class="row">
+        <label>각도 그래프</label>
+        <div class="seg" id="graphSeg">
+          <button data-graph="1" class="on">보기</button>
+          <button data-graph="0">숨기기</button>
+        </div>
+      </div>
+      <div class="row">
+        <label>숫자 읽어주기</label>
+        <div class="seg" id="voiceSeg">
+          <button data-voice="0" class="on">삑 소리만</button>
+          <button data-voice="1">숫자 말하기</button>
+        </div>
+      </div>
+      <button id="closeSettings">확인</button>
+    </div>
+  </div>
+
+  <div id="celebrate"><div>🎉 목표 달성!<small id="celebrateSub"></small></div></div>
+
+  <script type="module" src="./test-app.js"></script>
+</body>
+</html>

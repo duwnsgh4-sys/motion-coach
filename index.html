@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b0f14">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏋️</text></svg>">
+<title>모션 코치</title>
+<style>
+  :root { --bg:#0b0f14; --panel:rgba(12,17,24,.8); --line:rgba(255,255,255,.14); --text:#f2f5f8; --dim:#9aa6b2;
+          --accent:#38e08c; --warn:#ffb547; --hot:#ff5c7a; --blue:#4da3ff; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text); overflow:hidden; user-select:none; -webkit-user-select:none;
+    font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif; }
+  button { font:inherit; color:inherit; border:0; cursor:pointer; }
+  .hidden { display:none !important; }
+
+  #view { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  video { display:none; }
+
+  /* ---------- 입장 화면 (코드·학번·확인) ---------- */
+  .screen { position:fixed; inset:0; z-index:20; display:grid; place-items:center; background:var(--bg); padding:20px; }
+  .card { width:min(560px, 94vw); text-align:center; }
+  .card h1 { font-size:clamp(28px,4.5vw,44px); margin:0 0 6px; letter-spacing:-1px; }
+  .card .sub { color:var(--dim); font-size:19px; margin:0 0 22px; line-height:1.5; }
+  .display { font-size:clamp(52px,9vw,84px); font-weight:900; letter-spacing:12px; min-height:1.25em; margin:6px 0 18px;
+    font-variant-numeric:tabular-nums; border-bottom:4px solid var(--line); padding-bottom:6px; }
+  .display.err { color:var(--hot); border-color:var(--hot); }
+  .pad { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  .pad button { background:#18212c; border:1px solid var(--line); border-radius:16px; font-size:32px; font-weight:800; padding:14px 0; }
+  .pad button:active { background:#243142; }
+  .pad .ok { background:var(--accent); color:#06210f; font-size:24px; }
+  .pad .ok:disabled { opacity:.35; }
+  .msg { min-height:1.5em; margin-top:14px; font-size:18px; color:var(--warn); }
+  .big-btn { background:var(--accent); color:#06210f; font-size:28px; font-weight:900; padding:20px 30px; border-radius:20px; width:100%; }
+  .big-btn.ghost { background:#18212c; color:var(--text); border:1px solid var(--line); font-size:22px; padding:16px; margin-top:12px; }
+  .big-btn:disabled { opacity:.5; }
+  .who { font-size:clamp(40px,7vw,64px); font-weight:900; margin:4px 0 2px; }
+  .who-label { font-size:24px; color:var(--dim); margin-bottom:26px; }
+
+  /* ---------- 운동 화면 ---------- */
+  .bar { position:fixed; left:0; right:0; top:0; z-index:5; display:flex; align-items:center; gap:10px;
+    padding:12px max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left)); background:linear-gradient(var(--bg), transparent); }
+  .chip { background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:10px 18px; font-size:20px; font-weight:800; backdrop-filter:blur(8px); white-space:nowrap; }
+  .chip.state-wait { color:var(--warn); border-color:var(--warn); }
+  .chip.state-run { color:var(--accent); border-color:var(--accent); }
+  .chip.state-end { color:var(--blue); border-color:var(--blue); }
+  .spacer { flex:1; }
+  .tool { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 13px; font-size:18px; backdrop-filter:blur(8px); }
+
+  #countBox { position:fixed; left:max(22px, env(safe-area-inset-left)); top:50%; transform:translateY(-50%); z-index:4;
+    background:var(--panel); border:1px solid var(--line); border-radius:28px; padding:16px 30px 20px; text-align:center; min-width:220px; backdrop-filter:blur(8px); }
+  #exName { font-size:20px; color:var(--dim); font-weight:800; }
+  #count { font-size:clamp(110px,16vw,190px); font-weight:900; line-height:1; font-variant-numeric:tabular-nums; letter-spacing:-4px; }
+  #count.pop { animation:pop .35s ease-out; }
+  @keyframes pop { 0% { transform:scale(1.35); color:var(--accent); } 100% { transform:scale(1); } }
+  #goalLine { font-size:24px; font-weight:800; color:var(--dim); }
+  .prog { height:12px; background:#1d2733; border-radius:99px; margin-top:12px; overflow:hidden; }
+  .prog > div { height:100%; width:0; background:var(--accent); border-radius:99px; transition:width .3s; }
+
+  #gaugeBox { position:fixed; right:max(22px, env(safe-area-inset-right)); top:50%; transform:translateY(-50%); z-index:4;
+    display:flex; flex-direction:column; align-items:center; gap:8px; }
+  #gauge { position:relative; width:58px; height:min(50vh,400px); background:var(--panel); border:1px solid var(--line); border-radius:30px; overflow:hidden; backdrop-filter:blur(8px); }
+  #gaugeFill { position:absolute; left:0; right:0; top:0; height:0; background:var(--warn); transition:height .06s linear; }
+  #gaugeFill.ok { background:var(--accent); }
+  #gaugeTarget { position:absolute; left:-2px; right:-2px; height:4px; background:var(--text); top:calc(76.9% - 2px); box-shadow:0 0 0 2px var(--bg); }
+  #gaugeLabel { font-size:16px; color:var(--dim); font-weight:800; }
+
+  /* 안내·응원·카운트다운 */
+  #toast { position:fixed; left:50%; top:20%; transform:translateX(-50%); z-index:6; background:var(--panel); border:2px solid var(--warn);
+    color:var(--warn); padding:14px 30px; border-radius:18px; font-size:32px; font-weight:900; opacity:0; transition:opacity .2s; pointer-events:none; white-space:nowrap; backdrop-filter:blur(8px); }
+  #toast.show { opacity:1; }
+  #cheer { position:fixed; left:50%; top:46%; transform:translate(-50%,-50%) scale(.6); z-index:7; font-size:clamp(44px,7vw,80px); font-weight:900;
+    color:var(--accent); text-shadow:0 4px 24px rgba(0,0,0,.6); opacity:0; pointer-events:none; white-space:nowrap; transition:opacity .25s, transform .25s; }
+  #cheer.show { opacity:1; transform:translate(-50%,-50%) scale(1); }
+  #center { position:fixed; inset:0; z-index:8; display:grid; place-items:center; pointer-events:none; }
+  #center .num { font-size:clamp(160px,30vw,320px); font-weight:900; color:#fff; text-shadow:0 8px 40px rgba(0,0,0,.6); animation:cd 1s ease-out; }
+  @keyframes cd { 0% { transform:scale(1.6); opacity:0; } 30% { opacity:1; } 100% { transform:scale(1); } }
+  #status { position:fixed; left:50%; bottom:28px; transform:translateX(-50%); z-index:4; font-size:20px; color:var(--text);
+    background:var(--panel); padding:10px 20px; border-radius:14px; text-align:center; max-width:80vw; }
+  #status:empty { display:none; }
+
+  /* 대기 패널 */
+  #readyPanel { position:fixed; left:50%; bottom:40px; transform:translateX(-50%); z-index:9; width:min(560px, 90vw); text-align:center;
+    background:var(--panel); border:1px solid var(--line); border-radius:24px; padding:20px 24px; backdrop-filter:blur(10px); }
+  #readyPanel .t { font-size:24px; font-weight:900; margin-bottom:6px; }
+  #readyPanel .d { font-size:18px; color:var(--dim); margin-bottom:16px; line-height:1.5; }
+  .person-ok { color:var(--accent); } .person-no { color:var(--warn); }
+
+  /* 종료 */
+  #endPanel .who { color:var(--accent); }
+  #endPanel .result { font-size:clamp(80px,14vw,150px); font-weight:900; line-height:1; margin:10px 0; }
+
+  /* 진단 모드 */
+  #debugBar { position:fixed; right:12px; bottom:12px; z-index:30; display:flex; gap:8px; align-items:center; font-size:14px; color:var(--dim); }
+
+  @media (max-width:760px) { #countBox { left:10px; padding:10px 16px; min-width:150px; } #gauge { width:42px; } .chip { font-size:16px; padding:8px 12px; } }
+</style>
+</head>
+<body>
+  <video id="video" playsinline muted></video>
+  <canvas id="view"></canvas>
+
+  <!-- ① 수업 코드 (QR 없이 들어온 경우) -->
+  <div class="screen hidden" id="codeScreen">
+    <div class="card">
+      <h1>🏋️ 모션 코치</h1>
+      <p class="sub">화면의 <b>수업 코드 4자리</b>를 입력하세요</p>
+      <div class="display" id="codeDisplay"></div>
+      <div class="pad" data-target="code"></div>
+      <div class="msg" id="codeMsg"></div>
+    </div>
+  </div>
+
+  <!-- ② 학번 -->
+  <div class="screen hidden" id="sidScreen">
+    <div class="card">
+      <h1>학번을 입력하세요</h1>
+      <p class="sub">예: 2학년 3반 12번 → <b>20312</b></p>
+      <div class="display" id="sidDisplay"></div>
+      <div class="pad" data-target="sid"></div>
+      <div class="msg" id="sidMsg"></div>
+    </div>
+  </div>
+
+  <!-- ③ 이름 확인 -->
+  <div class="screen hidden" id="confirmScreen">
+    <div class="card">
+      <p class="sub">이 학생이 맞나요?</p>
+      <div class="who" id="confirmName"></div>
+      <div class="who-label" id="confirmLabel"></div>
+      <button class="big-btn" id="confirmYes">네, 맞아요</button>
+      <button class="big-btn ghost" id="confirmNo">아니에요, 다시 입력</button>
+      <div class="msg" id="confirmMsg"></div>
+    </div>
+  </div>
+
+  <!-- 운동 화면 -->
+  <div id="workout" class="hidden">
+    <div class="bar">
+      <div class="chip" id="whoChip"></div>
+      <div class="chip" id="planChip"></div>
+      <div class="spacer"></div>
+      <div class="chip state-wait" id="stateChip">대기 중</div>
+      <button class="tool" id="camBtn" title="카메라 전환">🔄</button>
+      <button class="tool" id="fsBtn" title="전체 화면">⛶</button>
+    </div>
+    <div id="countBox">
+      <div id="exName">스쿼트</div>
+      <div id="count">0</div>
+      <div id="goalLine">목표 –</div>
+      <div class="prog"><div id="progFill"></div></div>
+    </div>
+    <div id="gaugeBox">
+      <div id="gaugeLabel">깊이</div>
+      <div id="gauge"><div id="gaugeFill"></div><div id="gaugeTarget"></div></div>
+    </div>
+    <div id="toast"></div>
+    <div id="cheer"></div>
+    <div id="center"></div>
+    <div id="status"></div>
+
+    <div id="readyPanel">
+      <div class="t" id="readyTitle">카메라 준비 중…</div>
+      <div class="d" id="readyDesc">태블릿에서 2~3m 떨어져 <b>몸 전체</b>가 화면에 보이게 서세요.</div>
+      <button class="big-btn" id="startBtn" disabled>시작</button>
+    </div>
+  </div>
+
+  <!-- 종료 -->
+  <div class="screen hidden" id="endPanel">
+    <div class="card">
+      <h1>수고했어요! 👏</h1>
+      <p class="sub" id="endSub"></p>
+      <div class="result" id="endCount">0</div>
+      <div class="who-label" id="endGoal"></div>
+      <button class="big-btn ghost" id="endAgain">처음 화면으로</button>
+    </div>
+  </div>
+
+  <div id="debugBar" class="hidden">
+    <span id="debugInfo"></span>
+    <button class="tool" id="recBtn">⏺ 기록</button>
+  </div>
+
+  <script type="module" src="./student.js"></script>
+</body>
+</html>
